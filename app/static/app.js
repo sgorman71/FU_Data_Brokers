@@ -695,14 +695,17 @@
             : b.rights_url
               ? `<a href="${esc(safeUrl(b.rights_url))}" target="_blank" rel="noopener noreferrer">Web form only</a>`
               : '<span class="muted">—</span>';
-          const badgeClass = b.status === "asked" ? "info" : b.status === "skipped" ? "neutral" : "ok";
-          const label = b.status === "asked" ? "Already asked" : b.status === "skipped" ? "Skipped" : "Not asked";
+          const badgeClass = {
+            pending: "neutral", skipped: "neutral", draft: "warn", form: "warn",
+            sent: "info", replied: "info", done: "ok", no_record: "ok",
+            suppressed: "warn", bounced: "danger", blocked: "danger", review: "warn",
+          }[b.stage] || "neutral";
           const appTag = b.is_platform ? ' <span class="badge warn">platform</span>' : "";
           return `<tr>
             <td><strong>${esc(b.name)}</strong>${appTag}</td>
             <td>${contact}</td>
             <td class="muted">${esc(b.source)}</td>
-            <td><span class="badge ${badgeClass}">${label}</span></td>
+            <td><span class="badge ${badgeClass}">${esc(b.stage_label)}</span></td>
             <td class="right">
               <button class="btn btn-ghost btn-sm" data-toggle-skip="${esc(b.key)}" data-skip-next="${b.status !== "skipped"}">
                 ${b.status === "skipped" ? "Unskip" : "Skip"}

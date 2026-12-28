@@ -25,6 +25,37 @@ from app import ma_wording
 from app.config import AppStorage
 
 
+BROKER_STAGES = {
+    "pending": "Not contacted",
+    "draft": "Email drafted",
+    "form": "Form pending",
+    "sent": "Sent – awaiting response",
+    "replied": "Response received",
+    "done": "Deletion confirmed",
+    "no_record": "No record found",
+    "suppressed": "Opted out – deletion unconfirmed",
+    "bounced": "Delivery failed",
+    "blocked": "Form blocked",
+    "review": "Needs review",
+    "skipped": "Skipped",
+}
+
+
+def broker_stage(request: dict[str, Any]) -> str:
+    """Describe the request without changing the upstream duplicate-prevention state."""
+    state = request.get("state")
+    if state == "draft":
+        return "form" if request.get("via") == "form" else "draft"
+    if state in ("id_wall", "form_blocked"):
+        return "blocked"
+    if state in ("acknowledged", "answered", "answer_waiting", "refused", "form_followup"):
+        return "replied"
+    # Verification links and unclassified replies can leave the upstream state at sent.
+    if state == "sent" and any("Reply: " in line for line in request.get("log", [])):
+        return "replied"
+    return state if state in BROKER_STAGES else "review"
+
+
 class ServiceError(Exception):
     """User-facing error with an HTTP status code."""
 
@@ -450,7 +481,8 @@ class FDBService:
     ) -> dict[str, Any]:
         state = self._load_state_readonly()
         brokers = state.get("brokers", {})
-        asked = {r["broker"] for r in state.get("requests", {}).values()}
+        # Requests are appended in creation order. Show the newest for each broker.
+        latest = {r["broker"]: r for r in state.get("requests", {}).values()}
         skipped = set(state.get("skip", []))
         q = query.strip().lower()
 
@@ -467,8 +499,10 @@ class FDBService:
             if kind_filter == "form" and (has_email or not self.fdb.form_url(b)):
                 continue
 
-            st = "skipped" if key in skipped else "asked" if key in asked else "pending"
-            if status_filter and st != status_filter:
+            # Retain the legacy status field and aggregate "asked" API filter.
+            st = "skipped" if key in skipped else "asked" if key in latest else "pending"
+            stage = broker_stage(latest[key]) if st == "asked" else st
+            if status_filter and status_filter not in (st, stage):
                 continue
 
             name = b.get("name", "")
@@ -488,6 +522,8 @@ class FDBService:
                 "source": source,
                 "is_platform": is_app,
                 "status": st,
+                "stage": stage,
+                "stage_label": BROKER_STAGES[stage],
             })
 
         total = len(items)

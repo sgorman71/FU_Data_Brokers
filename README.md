@@ -7,6 +7,12 @@
 
 A self-hosted Docker container with a web interface and built-in scheduler for running **[f\*ck_data_brokers.py](https://github.com/gary23w/f-ck_data_brokers)** automatically on your own schedule.
 
+## Dashboard
+
+**Replies & Brokers** shows the most recent request for each broker. **Email drafted** and **Form pending** identify work still waiting on you. **Deletion confirmed** means the broker reported deletion. A reply that reports only an opt-out or no matching record has its own status. Skipped brokers stay under **Skipped**. The API keeps its original `status` and `status=asked` filter for existing clients. Use `stage` and `stage_label` for the detailed status and pass the stage key to the status filter.
+
+The **Dark mode** switch beside Refresh follows your device preference until you choose a theme. Your choice is stored in the browser. Changing themes or filtering the registry leaves requests and sending settings untouched.
+
 ## Maintaining this fork
 
 This fork follows [the original Docker wrapper](https://github.com/jsanderstechnologies/FU_Data_Brokers). It supports the packaged Python application and comma-separated additional addresses. Sending requests discloses the identifiers in each letter to its recipient. Review the drafts before sending.

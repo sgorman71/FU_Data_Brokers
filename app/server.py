@@ -12,7 +12,7 @@ from typing import Any
 from flask import Flask, Response, jsonify, render_template, request
 
 from app.config import AppStorage
-from app.fdb_service import FDBService, ServiceError
+from app.fdb_service import BROKER_STAGES, FDBService, ServiceError
 from app.scheduler import (
     ScheduleManager,
     describe_schedule,
@@ -96,7 +96,11 @@ def create_app(
 
     @app.get("/")
     def index():
-        return render_template("index.html")
+        return render_template("index.html", broker_stages=BROKER_STAGES)
+
+    @app.get("/favicon.ico")
+    def favicon():
+        return app.send_static_file("favicon.ico")
 
     @app.get("/outbox/<filename>")
     def serve_outbox(filename: str):

@@ -139,6 +139,59 @@ class TestWebAPIAndRunner(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"f*ck_data_brokers", page.data)
 
+    def test_broker_stages_and_filters_preserve_legacy_status(self):
+        service = self.app.extensions["fdb_service"]
+        cases = {
+            "new": (None, "pending", "Not contacted"),
+            "letter": ({"state": "draft"}, "draft", "Email drafted"),
+            "sheet": ({"state": "draft", "via": "form"}, "form", "Form pending"),
+            "redirect": ({"state": "form"}, "form", "Form pending"),
+            "waiting": ({"state": "sent", "sent_at": 1}, "sent", "Sent – awaiting response"),
+            "reply": ({"state": "acknowledged"}, "replied", "Response received"),
+            "verify": ({"state": "sent", "log": ["2026-01-01  Reply: click_link."]},
+                       "replied", "Response received"),
+            "deleted": ({"state": "done"}, "done", "Deletion confirmed"),
+            "absent": ({"state": "no_record"}, "no_record", "No record found"),
+            "optout": ({"state": "suppressed"}, "suppressed", "Opted out – deletion unconfirmed"),
+            "failed": ({"state": "bounced"}, "bounced", "Delivery failed"),
+            "blocked": ({"state": "id_wall"}, "blocked", "Form blocked"),
+            "unknown": ({"state": "future_state"}, "review", "Needs review"),
+            "excluded": ({"state": "sent"}, "skipped", "Skipped"),
+        }
+        state = {"brokers": {}, "requests": {}, "skip": ["excluded"], "profile": None}
+        state["requests"]["old"] = {"broker": "letter", "state": "done"}
+        for name, (record, _, _) in cases.items():
+            state["brokers"][name] = {"name": name, "email": name + "@example.org"}
+            if record:
+                state["requests"][name] = dict(record, broker=name)
+        service.fdb.save(state)
+        page = self.client.get("/").get_data(as_text=True)
+        self.assertNotIn("Already asked", page)
+        rows = self.client.get("/api/brokers").get_json()["brokers"]
+        self.assertEqual(len(rows), len(cases))
+        for row in rows:
+            _, stage, label = cases[row["key"]]
+            self.assertEqual((row["stage"], row["stage_label"]), (stage, label))
+            self.assertIn(f'<option value="{stage}">{label}</option>', page)
+            old = stage if stage in ("pending", "skipped") else "asked"
+            self.assertEqual(row["status"], old)
+            result = self.client.get("/api/brokers", query_string={"status": stage}).get_json()
+            self.assertEqual({b["key"] for b in result["brokers"]},
+                             {k for k, case in cases.items() if case[1] == stage})
+        legacy = self.client.get("/api/brokers?status=asked").get_json()
+        self.assertEqual(legacy["total"], len(cases) - 2)
+        self.assertEqual(service.fdb.load(), state)
+
+    def test_theme_and_favicons(self):
+        page = self.client.get("/").get_data(as_text=True)
+        self.assertIn('id="dark-mode" role="switch"', page)
+        for url, marker in (("/static/favicon.svg", b"<svg"), ("/favicon.ico", bytes([0, 0, 1, 0])),
+                            ("/static/theme.js", b"prefers-color-scheme")):
+            self.assertIn(url, page)
+            with self.client.get(url) as response:
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(marker, response.data)
+
     def test_additional_addresses_round_trip(self):
         profile = {
             "name": "Ada Lovelace", "email": "ada@example.org",
