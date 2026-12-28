@@ -172,6 +172,10 @@ To update existing unsent drafts, open **Outbox & Forms** and choose **Regenerat
 
 ### 2. Optional: Configure Email Credentials (`Profile & Mail` tab)
 
+Before sending through the dashboard, review your drafts and select **Review privacy warning**. Confirming saves the upstream acknowledgment in persistent state. It starts no run and leaves your schedule unchanged. An enabled schedule can send on the next run. **Revoke permission** blocks future dashboard send runs even after earlier sends. Old send history alone does not grant permission. Draft-only runs and inbox checks remain available.
+
+The lower of the saved automation limit and the requested batch size caps initial emails per run, including queued drafts. Follow-ups are additional. To try one initial email, pause the schedule and choose **Schedule & Run → Batch Limit → 1 → Send Queued Only**. This sends real mail.
+
 You have two ways to send letters:
 
 - **Manual Sending (Zero Mail Setup)**: Leave the App Password blank. When the script runs, drafted letters appear in the **Outbox & Forms** tab with one-click *Open in Mail App*, *Open in Gmail*, and copy buttons. Click **Mark Sent** once you've sent them.

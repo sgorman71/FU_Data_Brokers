@@ -131,6 +131,12 @@ def create_app(
         profile = service.save_profile(payload)
         return jsonify({"profile": profile, "message": "Profile saved."})
 
+    @app.put("/api/settings/send-consent")
+    def api_send_consent():
+        payload = request.get_json(silent=True)
+        enabled = payload.get("enabled") if isinstance(payload, dict) else None
+        return jsonify(service.set_send_consent(enabled))
+
     @app.put("/api/settings/ma-wording")
     def api_ma_wording():
         payload = request.get_json(silent=True)

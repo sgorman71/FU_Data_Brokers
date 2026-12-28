@@ -349,6 +349,7 @@ class FDBService:
         return {
             "profile": profile,
             "profile_configured": bool(profile),
+            "send_consent": state.get("letters_warning_accepted") is True,
             "ma_wording": self.storage.load_config()["ma_wording"],
             "detected_smtp_host": detected_smtp,
             "detected_imap_host": detected_imap,
@@ -580,6 +581,24 @@ class FDBService:
             return {"key": key, "name": state["brokers"][key]["name"], "skipped": skip}
 
         return self._mutate(_op)
+
+    def set_send_consent(self, enabled: bool) -> dict[str, bool]:
+        if not isinstance(enabled, bool):
+            raise ServiceError("Choose whether to allow sending.")
+
+        def update(state):
+            if enabled:
+                if not state.get("profile"):
+                    raise ServiceError("Save your profile first.")
+                tracker = getattr(self.fdb, "tracker", None)
+                if not hasattr(tracker, "accept_letters_warning"):
+                    raise ServiceError("Update the upstream package before enabling sending.")
+                tracker.accept_letters_warning(state)
+            else:
+                state["letters_warning_accepted"] = False
+            return {"send_consent": enabled}
+
+        return self._mutate(update)
 
     def set_ma_wording(self, enabled: bool) -> dict[str, bool]:
         if not isinstance(enabled, bool):
@@ -852,6 +871,15 @@ class FDBService:
 
         with self._lock:
             self._ensure_not_running()
+            sending = args[0] == "send" or "--send" in args
+            if sending:
+                # Old sent records alone must never override a revocation.
+                if self._load_state_readonly().get("letters_warning_accepted") is not True:
+                    raise ServiceError("Sending blocked. Review the privacy warning on the dashboard.", 409)
+                index = args.index("--limit") + 1
+                saved = self.storage.load_config()["automation"]["limit"]
+                args = args.copy()
+                args[index] = str(min(int(saved), int(args[index])))
             run_record = self.storage.create_run(trigger=trigger, args=args)
             self._active_run_id = run_record["id"]
             self._active_trigger = trigger
@@ -865,8 +893,10 @@ class FDBService:
             summary: dict[str, Any] = {}
             try:
                 script = self.script_path
-                if self.storage.load_config()["ma_wording"] and ma_wording.eligible(state["profile"]):
-                    script = Path(ma_wording.__file__)
+                use_ma = self.storage.load_config()["ma_wording"] and ma_wording.eligible(state["profile"])
+                if sending or use_ma:
+                    script = Path(__file__).with_name("run_cli.py")
+                    env["WRAPPER_MA"] = "1" if use_ma else "0"
                 proc = subprocess.run(
                     [sys.executable, str(script), *args],
                     cwd=str(self.upstream_dir),

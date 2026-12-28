@@ -1,8 +1,6 @@
 """Optional Massachusetts wording for the dashboard and its CLI subprocess."""
 
-import sys
 from contextlib import contextmanager
-from pathlib import Path
 from types import ModuleType
 
 
@@ -61,12 +59,3 @@ def applied(tracker: ModuleType | None, enabled: bool):
         yield
     finally:
         templates.first_letter, templates.form_text = first_letter, form_text
-
-
-if __name__ == "__main__":
-    # The service sets cwd to its checkout and passes the original CLI arguments.
-    sys.path.insert(0, str(Path.cwd() / "src"))
-    from fuck_data_brokers import main, tracker
-
-    with applied(tracker, True):
-        sys.exit(main())

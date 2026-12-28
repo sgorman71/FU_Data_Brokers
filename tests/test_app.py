@@ -215,6 +215,48 @@ class TestWebAPIAndRunner(unittest.TestCase):
         self.assertEqual(self.client.put("/api/profile", json=profile | changes).status_code, 200)
         return self.app.extensions["fdb_service"]
 
+    def test_send_permission_and_revocation(self):
+        from app.fdb_service import ServiceError
+
+        service = self._set_ma_profile()
+        path = "/api/settings/send-consent"
+        self.assertEqual(self.client.put(path, json={"enabled": "false"}).status_code, 400)
+        self.assertFalse(self.client.get("/api/dashboard").get_json()["send_consent"])
+        with mock.patch("app.fdb_service.subprocess.run") as run:
+            self.assertEqual(self.client.post("/api/runs/now", json={"send": True}).status_code, 409)
+            self.assertEqual(self.client.put(path, json={"enabled": True}).status_code, 200)
+            self.assertTrue(service.fdb.load()["letters_warning_accepted"])
+            run.assert_not_called()
+            service.storage.save_config({"automation": {"limit": 15, "send": True, "inbox": False}})
+            run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+            service.start_auto_run(trigger="scheduled", limit=35, blocking=True)
+            self.assertEqual(run.call_args.args[0][-4:], ["auto", "--limit", "15", "--send"])
+            service.start_custom_command("manual-send", ["send", "--limit", "1"], blocking=True)
+            self.assertEqual(run.call_args.args[0][-3:], ["send", "--limit", "1"])
+            service.add_broker("Alpha", "alpha@example.invalid")
+            service.mark_sent(service.write_letters()["refs"])
+            self.assertEqual(self.client.put(path, json={"enabled": False}).status_code, 200)
+            with self.assertRaises(ServiceError):
+                service.start_auto_run(trigger="scheduled", blocking=True)
+            with self.assertRaises(ServiceError):
+                service.start_custom_command("manual-send", ["send", "--limit", "1"], blocking=True)
+            self.assertEqual(run.call_count, 2)
+
+    def test_backlog_cap_preserves_followups(self):
+        from app.run_cli import cap_queue
+
+        tracker = self._set_ma_profile().fdb.tracker
+        items = [{"ref": str(i), "label": "request"} for i in range(34)]
+        items.append({"ref": "follow", "label": "reminder"})
+        state = {"requests": {item["ref"]: {} for item in items}}
+        with mock.patch.object(tracker, "held", return_value=set()), \
+                mock.patch.object(tracker.records, "unsent", return_value=items), \
+                mock.patch.object(tracker, "send_queue", tracker.send_queue):
+            cap_queue(tracker, 15)
+            self.assertEqual(len(tracker.send_queue(state, 20, scheduled=True)), 16)
+            self.assertEqual(len(tracker.send_queue(state, 1)), 2)
+            self.assertEqual(tracker.send_queue(state, 20, first_letters=False), items[-1:])
+
     def _enable_ma_wording(self):
         response = self.client.put("/api/settings/ma-wording", json={"enabled": True})
         self.assertEqual(response.status_code, 200)

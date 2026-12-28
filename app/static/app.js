@@ -215,6 +215,12 @@
     renderDashboard(data, hydrateForms);
 
     const running = Boolean(data.run_status && data.run_status.is_running);
+    $("consent-banner").classList.toggle("hidden", !data.profile_configured);
+    $("consent-status").textContent = data.send_consent
+      ? "Broker email authorized. The batch limit applies to new requests per run. Follow-ups are additional."
+      : "Sending blocked. Review the privacy warning before manual or scheduled sending. Drafts remain queued.";
+    $("consent-action").textContent = data.send_consent ? "Revoke permission" : "Review privacy warning";
+    $("consent-action").disabled = running;
     $("running-banner").classList.toggle("hidden", !running);
     if (running) {
       $("running-banner-text").textContent =
@@ -871,6 +877,21 @@
   }
 
   function wireEvents() {
+    $("consent-action").addEventListener("click", async () => {
+      const enabled = !state.dashboard.send_consent;
+      if (enabled && !window.confirm(
+        "Your letters can disclose your name, location and all listed email addresses to brokers who may have no record of you. Review your drafts first.\n\n" +
+        "Allow manual and scheduled broker emails? This saves permission only. An active schedule with sending enabled can send on its next run."
+      )) return;
+      try {
+        await api("/api/settings/send-consent", { method: "PUT", body: { enabled } });
+        await refreshDashboard(false);
+        toast(enabled ? "Permission saved. No run started." : "Sending blocked.", "ok");
+      } catch (err) {
+        toast(err.message, "err");
+      }
+    });
+
     // Sidebar nav
     document.querySelectorAll("#main-nav .nav-item").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
