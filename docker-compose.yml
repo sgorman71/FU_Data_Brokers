@@ -1,6 +1,6 @@
 services:
   fu-data-brokers:
-    image: ghcr.io/jsanderstechnologies/fu_data_brokers:${IMAGE_TAG:-latest}
+    image: ghcr.io/sgorman71/fu_data_brokers:${IMAGE_TAG:-latest}
     container_name: fu-data-brokers
     restart: unless-stopped
     ports:

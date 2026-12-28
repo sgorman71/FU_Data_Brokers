@@ -1,13 +1,21 @@
 # FU_Data_Brokers
 
-[![Build and Publish Docker Image](https://github.com/jsanderstechnologies/FU_Data_Brokers/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/jsanderstechnologies/FU_Data_Brokers/actions/workflows/docker-publish.yml)
-[![CI](https://github.com/jsanderstechnologies/FU_Data_Brokers/actions/workflows/ci.yml/badge.svg)](https://github.com/jsanderstechnologies/FU_Data_Brokers/actions/workflows/ci.yml)
+[![Build and Publish Docker Image](https://github.com/sgorman71/FU_Data_Brokers/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/sgorman71/FU_Data_Brokers/actions/workflows/docker-publish.yml)
+[![CI](https://github.com/sgorman71/FU_Data_Brokers/actions/workflows/ci.yml/badge.svg)](https://github.com/sgorman71/FU_Data_Brokers/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Container Registry](https://img.shields.io/badge/GHCR-ghcr.io%2Fjsanderstechnologies%2Ffu__data__brokers-2496ED?logo=docker&logoColor=white)](https://github.com/jsanderstechnologies/FU_Data_Brokers/pkgs/container/fu_data_brokers)
+[![Container Registry](https://img.shields.io/badge/GHCR-ghcr.io%2Fsgorman71%2Ffu__data__brokers-2496ED?logo=docker&logoColor=white)](https://github.com/sgorman71/FU_Data_Brokers/pkgs/container/fu_data_brokers)
 
 A self-hosted Docker container with a web interface and built-in scheduler for running **[f\*ck_data_brokers.py](https://github.com/gary23w/f-ck_data_brokers)** automatically on your own schedule.
 
-Everything runs locally on your own server, NAS, Raspberry Pi, or workstation — your personal details, request history, and optional mail credentials stay strictly on your local Docker volume and are never uploaded to any third-party service.
+## Maintaining this fork
+
+This fork follows [the original Docker wrapper](https://github.com/jsanderstechnologies/FU_Data_Brokers). It supports the packaged Python application and comma-separated additional addresses. Sending requests discloses the identifiers in each letter to its recipient. Review the drafts before sending.
+
+[Sync Docker wrapper](.github/workflows/sync-wrapper.yml) merges the wrapper's main branch on Sundays at 12:17 UTC. Conflicts or changes to workflow files stop the push for manual review. Check failed runs in Actions and resolve them in a branch. You can also run the sync manually on main.
+
+The Monday publish workflow independently pulls the current Python application and broker lists. GitHub skips push-triggered workflows for the sync bot's commits. The scheduled build runs the tests and Docker smoke check before publishing. Failed builds leave the last published image available. Check Actions periodically since GitHub can disable scheduled jobs on inactive public repositories.
+
+For an existing Portainer stack, back up the entire mounted data directory and record the current image digest. Change only the image to `ghcr.io/sgorman71/fu_data_brokers:latest`. Preserve the mount at `/data`, credentials and port mapping. Verify `/health`, profile addresses, history and scheduling. An image updater can then track this tag. To roll back, stop the service and restore the previous image and matching backup before restarting.
 
 ---
 
@@ -81,7 +89,7 @@ Inherited directly from `f*ck_data_brokers.py`:
 Pre-built multi-architecture images (`linux/amd64` and `linux/arm64`) are automatically built and published to GitHub Container Registry:
 
 ```
-ghcr.io/jsanderstechnologies/fu_data_brokers:latest
+ghcr.io/sgorman71/fu_data_brokers:latest
 ```
 
 ### Option 1: Quick Install from GHCR (Recommended — No Clone Needed)
@@ -90,8 +98,8 @@ Create a directory for the stack, download `docker-compose.yml` and `.env.exampl
 
 ```bash
 mkdir -p fu-data-brokers && cd fu-data-brokers
-curl -fsSLO https://raw.githubusercontent.com/jsanderstechnologies/FU_Data_Brokers/main/docker-compose.yml
-curl -fsSLO https://raw.githubusercontent.com/jsanderstechnologies/FU_Data_Brokers/main/.env.example
+curl -fsSLO https://raw.githubusercontent.com/sgorman71/FU_Data_Brokers/main/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/sgorman71/FU_Data_Brokers/main/.env.example
 cp .env.example .env
 ```
 
@@ -114,7 +122,7 @@ http://127.0.0.1:8080
 If you prefer to inspect the source code and build the image yourself:
 
 ```bash
-git clone https://github.com/jsanderstechnologies/FU_Data_Brokers.git
+git clone https://github.com/sgorman71/FU_Data_Brokers.git
 cd FU_Data_Brokers
 cp .env.example .env
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
@@ -127,7 +135,7 @@ You can also paste the compose file directly into Portainer, Dockge, Unraid, or 
 ```yaml
 services:
   fu-data-brokers:
-    image: ghcr.io/jsanderstechnologies/fu_data_brokers:latest
+    image: ghcr.io/sgorman71/fu_data_brokers:latest
     container_name: fu-data-brokers
     restart: unless-stopped
     ports:
@@ -245,7 +253,7 @@ All your data in `./data` is preserved across updates.
 
 ## Automated Builds & Repository Workflows
 
-This repository includes two GitHub Actions workflows under `.github/workflows/`:
+This repository includes three GitHub Actions workflows under `.github/workflows/`:
 
 1. **[CI (`.github/workflows/ci.yml`)](.github/workflows/ci.yml)** — Runs on pull requests and feature branches:
    - Clones `gary23w/f-ck_data_brokers` and runs the Python unit & integration test suite.
@@ -253,7 +261,9 @@ This repository includes two GitHub Actions workflows under `.github/workflows/`
    - Builds the Docker image and runs a live container smoke test (`/health`, `/`, `/api/meta`, and non-root UID check).
 2. **[Build and Publish Docker Image (`.github/workflows/docker-publish.yml`)](.github/workflows/docker-publish.yml)** — Runs on pushes to `main`, version tags (`v*.*.*`), a weekly Monday `04:00 UTC` schedule (to automatically pull the latest upstream script and broker registries), and manual `workflow_dispatch`:
    - Runs all unit/integration tests and the container smoke test first.
-   - Builds and pushes multi-architecture (`linux/amd64`, `linux/arm64`) images to `ghcr.io/jsanderstechnologies/fu_data_brokers`.
+   - Builds and pushes multi-architecture (`linux/amd64`, `linux/arm64`) images to `ghcr.io/sgorman71/fu_data_brokers`.
+
+3. [Sync Docker wrapper](.github/workflows/sync-wrapper.yml) runs weekly as described above.
 
 ### First-Time Repository Maintainer Checklist
 
@@ -275,7 +285,7 @@ After pushing this repository to GitHub for the first time:
 ## Local Development & Testing
 
 ```bash
-git clone https://github.com/jsanderstechnologies/FU_Data_Brokers.git
+git clone https://github.com/sgorman71/FU_Data_Brokers.git
 cd FU_Data_Brokers
 git clone --depth 1 https://github.com/gary23w/f-ck_data_brokers.git upstream
 
