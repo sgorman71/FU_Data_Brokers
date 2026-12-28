@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import importlib
+import json
 import importlib.util
 import imaplib
 import os
@@ -13,10 +16,12 @@ import subprocess
 import sys
 import threading
 import time
+from functools import partial
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from app import ma_wording
 from app.config import AppStorage
 
 
@@ -70,6 +75,7 @@ def load_fdb_module(upstream_dir: Path) -> ModuleType:
         spec.loader.exec_module(module)
         api = ModuleType("fdb")
         api.VERSION = module.VERSION
+        api.tracker = importlib.import_module(f"{name}.tracker")
         exports = {
             "addresses": "form_url",
             "clock": "DAY day",
@@ -174,7 +180,8 @@ class FDBService:
             os.environ["FDB_HOME"] = str(self.fdb_home)
             state = self.fdb.load()
             try:
-                result = fn(state)
+                with self._wording():
+                    result = fn(state)
             except self.fdb.Oops as exc:
                 raise ServiceError(str(exc), 400) from exc
             self.fdb.save(state)
@@ -311,6 +318,7 @@ class FDBService:
         return {
             "profile": profile,
             "profile_configured": bool(profile),
+            "ma_wording": self.storage.load_config()["ma_wording"],
             "detected_smtp_host": detected_smtp,
             "detected_imap_host": detected_imap,
             "stats": {
@@ -537,6 +545,83 @@ class FDBService:
 
         return self._mutate(_op)
 
+    def set_ma_wording(self, enabled: bool) -> dict[str, bool]:
+        if not isinstance(enabled, bool):
+            raise ServiceError("Choose whether to enable Massachusetts wording.", 400)
+        with self._lock:
+            self._ensure_not_running()
+            if enabled:
+                profile = self._load_state_readonly().get("profile") or {}
+                if not ma_wording.eligible(profile):
+                    raise ServiceError("Save an MA profile with Another US state first.", 400)
+                if not hasattr(self.fdb, "tracker"):
+                    raise ServiceError("Update the upstream package first.", 409)
+            self.storage.save_config({"ma_wording": enabled})
+            return {"enabled": enabled}
+
+    def _wording(self):
+        return ma_wording.applied(getattr(self.fdb, "tracker", None),
+                                  self.storage.load_config()["ma_wording"])
+
+    def regenerate_drafts(self, token: str | None = None) -> dict[str, Any]:
+        """Preview on a copy. Only commit a matching preview, never send mail."""
+        tracker = getattr(self.fdb, "tracker", None)
+        if tracker is None:
+            raise ServiceError("This version does not support draft regeneration.", 409)
+        with self._lock:
+            self._ensure_not_running()
+            try:
+                with tracker.storage.one_at_a_time(), self._wording():
+                    return self._redraft_locked(tracker, token)
+            except self.fdb.Oops as exc:
+                raise ServiceError(str(exc), 400) from exc
+
+    def _redraft_locked(self, tracker: ModuleType, token: str | None) -> dict[str, Any]:
+        state = self._load_state_readonly()
+        if not state.get("profile"):
+            raise ServiceError("Save your profile first.", 400)
+        # Upstream writes EML files while rendering and may discard drafts.
+        # Capture those writes under the service lock until the user confirms.
+        trial = copy.deepcopy(state)
+        writes = {}
+        write = tracker.outbound.write_draft
+
+        def defer(profile, to, subject, body, ref, label):
+            writes[ref] = partial(write, profile, to, subject, body, ref, label)
+            return ""
+
+        tracker.outbound.write_draft = defer
+        try:
+            refs = tracker.redraft(trial)
+        finally:
+            tracker.outbound.write_draft = write
+        original, drafts = state["requests"], trial["requests"]
+        if original.keys() != drafts.keys() or state.get("mail", []) != trial.get("mail", []):
+            raise ServiceError("Regeneration would remove requests or change queued follow-ups. "
+                               "Review the broker list and profile first.", 409)
+        if any(not tracker.not_gone_out(original[ref]) for ref in refs):
+            raise ServiceError("Cannot regenerate previously sent requests.", 409)
+
+        content = [(ref, drafts[ref]["subject"], drafts[ref]["body"]) for ref in refs]
+        snapshot = json.dumps([state, content], sort_keys=True).encode()
+        current = hashlib.sha256(snapshot).hexdigest()
+        counts = {"emails": len(writes), "forms": len(refs) - len(writes)}
+        if token is None:
+            sample = ""
+            if refs:
+                ref = next(iter(writes), refs[0])
+                sample = drafts[ref]["subject"] + "\n\n" + drafts[ref]["body"]
+            return {**counts, "sample": sample, "token": current}
+        if token != current:
+            raise ServiceError("The drafts or profile changed. Preview again.", 409)
+        if refs:
+            for ref, save_draft in writes.items():
+                drafts[ref]["draft"] = save_draft()
+            # Copy back only changed unsent requests. Preserve history and mail.
+            original.update({ref: drafts[ref] for ref in refs})
+            self.fdb.save(state)
+        return counts
+
     def write_letters(self, limit: int = 20, match: str = "", everything: bool = False) -> dict[str, Any]:
         def _op(state):
             made = self.fdb.prepare(state, max(1, min(int(limit), 200)), match, everything=everything)
@@ -743,8 +828,11 @@ class FDBService:
             status_str = "error"
             summary: dict[str, Any] = {}
             try:
+                script = self.script_path
+                if self.storage.load_config()["ma_wording"] and ma_wording.eligible(state["profile"]):
+                    script = Path(ma_wording.__file__)
                 proc = subprocess.run(
-                    [sys.executable, str(self.script_path), *args],
+                    [sys.executable, str(script), *args],
                     cwd=str(self.upstream_dir),
                     env=env,
                     capture_output=True,

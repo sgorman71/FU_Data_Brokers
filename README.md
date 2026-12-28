@@ -159,7 +159,10 @@ Once the container is running at `http://127.0.0.1:8080`:
 
 1. Enter your **Full Legal Name** (first and last), **Primary Email Address**, optional **Additional Email Addresses** (comma-separated on current upstream versions, shared with request recipients), and your **City / State / Country**.
 2. Select **Where You Live** to choose the privacy law quoted in your deletion letters (the UI shows the exact statute, response deadline, and regulator for your jurisdiction).
-3. Click **Save Profile**.
+3. Massachusetts residents using **Another US state** can enter **MA** or **Massachusetts** in the region field and select **Use Massachusetts privacy wording**. This optional setting applies to standard email and form drafts created manually or by the scheduler. It cites [M.G.L. c. 214, § 1B](https://malegislature.gov/Laws/GeneralLaws/PartIII/TitleI/Chapter214/Section1b). The 30-day reply request is voluntary. The existing follow-up schedule stays the same.
+4. Click **Save Profile**. The wording preference defaults to off and persists in `/data/app_config.json`.
+
+To update existing unsent drafts, open **Outbox & Forms** and choose **Regenerate Drafts**. Check the counts and sample, then select **Replace drafts** or **Cancel**. If the queue changes, preview again. The app blocks regeneration when it would drop requests or change queued follow-ups. Regeneration preserves sent requests and does not send mail or submit forms. Pause scheduled sending first if you want time to review the results.
 
 ### 2. Optional: Configure Email Credentials (`Profile & Mail` tab)
 

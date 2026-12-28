@@ -153,6 +153,101 @@ class TestWebAPIAndRunner(unittest.TestCase):
         self.assertEqual(self.client.put("/api/profile", json=profile).status_code, 400)
         self.assertEqual(self.client.get("/api/dashboard").get_json()["profile"], saved)
 
+    def _set_ma_profile(self, **changes):
+        profile = {
+            "name": "Ada Lovelace", "email": "ada@example.org",
+            "email2": "old@example.org,other@example.org", "place": "us_other",
+            "city": "Boston", "region": "MA", "country": "USA",
+        }
+        self.assertEqual(self.client.put("/api/profile", json=profile | changes).status_code, 200)
+        return self.app.extensions["fdb_service"]
+
+    def _enable_ma_wording(self):
+        response = self.client.put("/api/settings/ma-wording", json={"enabled": True})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(self.client.get("/api/dashboard").get_json()["ma_wording"])
+
+    def test_ma_wording_is_optional_and_limited_to_massachusetts(self):
+        service = self._set_ma_profile(region="Massachusetts")
+        self.assertFalse(self.client.get("/api/dashboard").get_json()["ma_wording"])
+        self._enable_ma_wording()
+        for name, region, place, expected in (
+            ("Alpha", "Massachusetts", "us_other", True),
+            ("Beta", "NY", "us_other", False),
+            ("Gamma", "MA", "california", False),
+        ):
+            with self.subTest(region=region, place=place):
+                self._set_ma_profile(region=region, place=place)
+                if not expected:
+                    response = self.client.put("/api/settings/ma-wording", json={"enabled": True})
+                    self.assertEqual(response.status_code, 400)
+                service.add_broker(name, f"{name.lower()}@example.invalid")
+                ref, = service.write_letters(match=name)["refs"]
+                body = service.fdb.load()["requests"][ref]["body"]
+                self.assertEqual("M.G.L. c. 214, § 1B" in body, expected)
+
+    def test_regeneration_previews_then_updates_only_unsent_drafts(self):
+        service = self._set_ma_profile()
+        service.add_broker("Alpha", "alpha@example.invalid")
+        service.add_broker("Beta", "beta@example.invalid")
+        state = service.fdb.load()
+        state["brokers"]["me-form"] = {
+            "name": "Gamma", "email": "", "website": "https://gamma.example.org",
+            "rights_url": "https://gamma.example.org/form", "source": "added by you",
+        }
+        service.fdb.save(state)
+        sent, pending = service.write_letters()["refs"]
+        form, = service.write_forms()["refs"]
+        service.mark_sent([sent])  # Record a synthetic sent item without contacting a broker.
+        before = service.fdb.load()
+        self.assertNotIn("M.G.L.", before["requests"][pending]["body"])
+        self._enable_ma_wording()
+        outbox = service.fdb_home / "outbox"
+        files = {path: path.read_bytes() for path in outbox.iterdir() if path.is_file()}
+        with mock.patch("app.fdb_service.subprocess.run") as run:
+            preview = self.client.post("/api/drafts/preview", json={}).get_json()
+            self.assertEqual((preview["emails"], preview["forms"]), (1, 1))
+            self.assertIn("M.G.L. c. 214, § 1B", preview["sample"])
+            self.assertEqual(service.fdb.load(), before)
+            self.assertEqual({path: path.read_bytes() for path in files}, files)
+            result = self.client.post("/api/drafts/regenerate", json={"token": preview["token"]})
+            self.assertEqual(result.status_code, 200)
+            run.assert_not_called()
+        after = service.fdb.load()["requests"]
+        self.assertEqual(set(after), set(before["requests"]))
+        self.assertEqual(after[sent], before["requests"][sent])
+        for ref, page in ((pending, "send.html"), (form, "forms.html")):
+            self.assertIn("M.G.L. c. 214, § 1B", after[ref]["body"])
+            self.assertFalse(after[ref]["sent_at"])
+            self.assertIn("M.G.L.", (outbox / page).read_text())
+        for address in ("ada@example.org", "old@example.org", "other@example.org"):
+            self.assertIn(address, after[pending]["body"])
+        self.assertIn("M.G.L.", Path(after[pending]["draft"]).read_text())
+        self.assertEqual(self.client.get("/api/runs").get_json()["runs"], [])
+
+    def test_regeneration_rejects_stale_preview_and_unsafe_removal(self):
+        service = self._set_ma_profile()
+        key = service.add_broker("Alpha", "alpha@example.invalid")["key"]
+        service.write_letters()
+        self._enable_ma_wording()
+        # Older installations have no "mail" key until their first follow-up.
+        initial = service.fdb.load()
+        initial.pop("mail", None)
+        service.fdb.save(initial)
+        preview = self.client.post("/api/drafts/preview", json={}).get_json()
+        self.assertEqual(preview["emails"], 1)
+        self._set_ma_profile(email2="changed@example.org")
+        before = service.fdb.load()
+        self.assertEqual(self.client.post("/api/drafts/regenerate", json={}).status_code, 400)
+        result = self.client.post("/api/drafts/regenerate", json={"token": preview["token"]})
+        self.assertEqual(result.status_code, 409)
+        self.assertEqual(service.fdb.load(), before)
+        # Native redraft drops requests when broker eligibility changes. Never do this silently.
+        before["brokers"][key]["only"] = ["california"]
+        service.fdb.save(before)
+        self.assertEqual(self.client.post("/api/drafts/preview", json={}).status_code, 409)
+        self.assertEqual(service.fdb.load(), before)
+
     def test_full_profile_schedule_brokers_outbox_reply_flow(self):
         # Dashboard starts unconfigured
         dash = self.client.get("/api/dashboard").get_json()
@@ -274,15 +369,8 @@ class TestWebAPIAndRunner(unittest.TestCase):
         self.assertEqual(reqs["requests"][0]["state"], "answered")
 
     def test_real_subprocess_auto_run_without_sending(self):
-        # Set up profile first
-        self.client.put("/api/profile", json={
-            "name": "Grace Hopper",
-            "email": "grace.hopper@example.com",
-            "city": "New York",
-            "region": "NY",
-            "country": "USA",
-            "place": "us_other",
-        })
+        service = self._set_ma_profile()
+        self._enable_ma_wording()
 
         # Trigger real subprocess `fuck_data_brokers.py auto --limit 3` (no --send, no --inbox)
         # Note: if offline, fuck_data_brokers.py seamlessly falls back to bundled brokers.json!
@@ -308,6 +396,9 @@ class TestWebAPIAndRunner(unittest.TestCase):
         self.assertEqual(final_run["exit_code"], 0)
         self.assertEqual(final_run["summary"].get("letters_written"), 3)
         self.assertGreaterEqual(final_run["summary"].get("waiting_to_send", 0), 3)
+        requests = service.fdb.load()["requests"].values()
+        self.assertTrue(any("M.G.L. c. 214, § 1B" in item["body"] for item in requests))
+        self.assertFalse(any(item["sent_at"] for item in requests))
 
     def test_optional_basic_auth_protection(self):
         os.environ["WEB_AUTH_USER"] = "tester"

@@ -350,6 +350,13 @@
                 <select id="prof-place" required></select>
                 <div class="law-info-box" id="place-law-info"></div>
               </div>
+              <label class="check-row hidden" id="ma-wording-option">
+                <input type="checkbox" id="prof-ma-wording">
+                <span>
+                  <strong>Use Massachusetts privacy wording</strong>
+                  <span class="hint">Standard letters cite M.G.L. c. 214, § 1B and ask for a voluntary reply within 30 days. Save your profile, then use Regenerate Drafts in Outbox &amp; Forms to update existing drafts.</span>
+                </span>
+              </label>
               <div class="form-actions">
                 <button type="submit" class="btn btn-primary">Save Profile</button>
               </div>
@@ -429,6 +436,7 @@
             <button type="button" class="seg-btn" data-subtab="forms">Web Forms (<span id="ob-form-count">0</span>)</button>
           </div>
           <div class="inline-group">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-regenerate-drafts">Regenerate Drafts</button>
             <a class="btn btn-ghost btn-sm" href="/outbox/send.html" target="_blank" rel="noopener noreferrer">Raw send.html</a>
             <a class="btn btn-ghost btn-sm" href="/outbox/forms.html" target="_blank" rel="noopener noreferrer">Raw forms.html</a>
           </div>
@@ -664,6 +672,22 @@
       </section>
     </main>
   </div>
+
+  <!-- Draft preview -->
+  <dialog id="draft-preview" class="modal-card" aria-labelledby="draft-preview-title">
+    <div class="modal-head">
+      <h3 id="draft-preview-title">Preview draft changes</h3>
+    </div>
+    <form method="dialog" class="modal-body form-stack">
+      <strong id="draft-preview-count"></strong>
+      <p class="muted">Review a sample below. Confirming replaces the affected drafts using your saved profile. No mail will be sent and no forms will be submitted.</p>
+      <pre id="draft-preview-sample" class="letter-pre"></pre>
+      <div class="form-actions">
+        <button class="btn btn-secondary" value="cancel" autofocus>Cancel</button>
+        <button class="btn btn-primary" value="confirm">Replace drafts</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- Request Detail Modal -->
   <div class="modal-backdrop hidden" id="req-modal">

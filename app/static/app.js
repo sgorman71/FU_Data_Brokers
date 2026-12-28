@@ -182,7 +182,12 @@
       .join("");
   }
 
+  function isMassachusetts() {
+    return $("prof-place").value === "us_other" && /^(ma|massachusetts)$/i.test($("prof-region").value.trim());
+  }
+
   function renderPlaceLawInfo() {
+    $("ma-wording-option").classList.toggle("hidden", !isMassachusetts());
     if (!state.meta) return;
     const key = $("prof-place").value;
     const p = state.meta.places.find((item) => item.key === key);
@@ -191,7 +196,8 @@
       box.innerHTML = "";
       return;
     }
-    let html = `<strong>Law quoted:</strong> ${esc(p.law_name)}<br><strong>Response deadline:</strong> ${p.deadline_days} days`;
+    const timing = isMassachusetts() ? "Follow-up interval" : "Response deadline";
+    let html = `<strong>Law quoted:</strong> ${esc(p.law_name)}<br><strong>${timing}:</strong> ${p.deadline_days} days`;
     if (p.regulator) {
       html += `<br><strong>Regulator:</strong> ${esc(p.regulator)}`;
     }
@@ -394,6 +400,7 @@
     $("prof-email2").value = prof.email2 || "";
     $("prof-city").value = prof.city || "";
     $("prof-region").value = prof.region || "";
+    $("prof-ma-wording").checked = Boolean(data.ma_wording);
     $("prof-country").value = prof.country || "";
     if (prof.place) {
       $("prof-place").value = prof.place;
@@ -504,6 +511,36 @@
   }
 
   // ---------------------------------------------------------------- outbox & forms
+
+  async function regenerateDrafts() {
+    const button = $("btn-regenerate-drafts");
+    const dialog = $("draft-preview");
+    const sample = $("draft-preview-sample");
+    button.disabled = true;
+    try {
+      const preview = await api("/api/drafts/preview", { method: "POST", body: {} });
+      if (!preview.emails && !preview.forms) {
+        toast("No drafts need updating.", "ok");
+        return;
+      }
+      if (!preview.sample || !preview.token) throw new Error("Preview unavailable. Please try again.");
+      $("draft-preview-count").textContent = `Email drafts: ${preview.emails} · Form drafts: ${preview.forms}`;
+      sample.textContent = preview.sample;
+      dialog.returnValue = "";
+      dialog.showModal();
+      sample.scrollTop = 0;
+      await new Promise(resolve => dialog.addEventListener("close", resolve, { once: true }));
+      if (dialog.returnValue !== "confirm") return;
+      const result = await api("/api/drafts/regenerate", { method: "POST", body: { token: preview.token } });
+      toast(`Updated ${result.emails} email draft(s) and ${result.forms} form draft(s). Nothing sent.`, "ok");
+      await Promise.all([loadOutbox(), refreshDashboard(false)]);
+    } catch (err) {
+      toast(err.message, "err");
+    } finally {
+      sample.textContent = "";
+      button.disabled = false;
+    }
+  }
 
   async function loadOutbox() {
     try {
@@ -956,8 +993,10 @@
 
     // Profile form
     $("prof-place").addEventListener("change", renderPlaceLawInfo);
+    $("prof-region").addEventListener("input", renderPlaceLawInfo);
     $("profile-form").addEventListener("submit", async (e) => {
       e.preventDefault();
+      const enabled = isMassachusetts() && $("prof-ma-wording").checked;
       try {
         await api("/api/profile", {
           method: "PUT",
@@ -971,6 +1010,14 @@
             place: $("prof-place").value,
           },
         });
+        if (enabled !== Boolean(state.dashboard?.ma_wording)) {
+          try {
+            await api("/api/settings/ma-wording", { method: "PUT", body: { enabled } });
+          } catch (err) {
+            throw new Error(`Profile saved, but the wording setting failed. ${err.message}`);
+          }
+        }
+        $("prof-ma-wording").checked = enabled;
         toast("Profile saved.", "ok");
         await refreshDashboard(false);
       } catch (err) {
@@ -1039,6 +1086,7 @@
     $("btn-test-imap").addEventListener("click", () => runMailTest("imap"));
 
     // Outbox subtabs & actions
+    $("btn-regenerate-drafts").addEventListener("click", regenerateDrafts);
     document.querySelectorAll("#outbox-subtabs .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.outboxSubtab = btn.dataset.subtab;

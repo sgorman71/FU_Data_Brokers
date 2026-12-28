@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_CONFIG: dict[str, Any] = {
+    "ma_wording": False,
     "schedule": {
         "enabled": False,
         "mode": "weekly",  # daily | weekly | monthly | interval | cron

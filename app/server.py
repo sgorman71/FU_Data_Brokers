@@ -127,6 +127,26 @@ def create_app(
         profile = service.save_profile(payload)
         return jsonify({"profile": profile, "message": "Profile saved."})
 
+    @app.put("/api/settings/ma-wording")
+    def api_ma_wording():
+        payload = request.get_json(silent=True)
+        enabled = payload.get("enabled") if isinstance(payload, dict) else None
+        return jsonify(service.set_ma_wording(enabled))
+
+    @app.post("/api/drafts/preview")
+    def api_preview_drafts():
+        response = jsonify(service.regenerate_drafts())
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.post("/api/drafts/regenerate")
+    def api_regenerate_drafts():
+        payload = request.get_json(silent=True)
+        token = payload.get("token") if isinstance(payload, dict) else None
+        if not isinstance(token, str) or not token:
+            raise ServiceError("Preview the drafts before regenerating them.", 400)
+        return jsonify(service.regenerate_drafts(token))
+
     # ------------------------------------------------------------ settings & schedule
 
     @app.get("/api/settings")
