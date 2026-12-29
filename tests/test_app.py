@@ -257,6 +257,34 @@ class TestWebAPIAndRunner(unittest.TestCase):
             self.assertEqual(len(tracker.send_queue(state, 1)), 2)
             self.assertEqual(tracker.send_queue(state, 20, first_letters=False), items[-1:])
 
+    def test_form_sources_and_request_links(self):
+        service = self._set_ma_profile()
+        state = service.fdb.load()
+        url = "https://gamma.example.org/privacy"
+        state["brokers"]["me-form"] = {
+            "name": "Gamma", "email": "", "website": "https://gamma.example.org",
+            "rights_url": url, "source": "added by you",
+        }
+        service.fdb.save(state)
+        ref, = service.write_forms()["refs"]
+
+        def card():
+            return self.client.get("/api/outbox").get_json()["forms"][0]
+
+        self.assertEqual(card()["source"], "Direct form")
+        state = service.fdb.load()
+        req = state["requests"][ref]
+        req.update(state="form", sent_at=123, form_url=url + "/delete")
+        req["log"].append("Reply: use_form.")
+        service.fdb.save(state)
+        self.assertEqual(card()["source"], "Broker requested a form")
+        self.assertEqual(card()["form_url"], url + "/delete")
+        req["log"].append("Reply: bounced.")
+        req.pop("form_url")
+        service.fdb.save(state)
+        self.assertEqual(card()["source"], "Email bounced")
+        self.assertEqual(card()["form_url"], url)
+
     def _enable_ma_wording(self):
         response = self.client.put("/api/settings/ma-wording", json={"enabled": True})
         self.assertEqual(response.status_code, 200)

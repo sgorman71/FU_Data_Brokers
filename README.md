@@ -65,7 +65,9 @@ Data brokers buy, aggregate, and resell personal data — names, addresses, phon
 - **Full Automation Control**: Toggle batch size (`--limit`), automatic SMTP sending (`--send`), and read-only IMAP reply checking (`--inbox`), or trigger on-demand runs anytime.
 - **Interactive Outbox & Web Forms Manager**:
   - Review drafted deletion letters, open them directly in your mail app or Gmail, copy fields with one click, mark them sent, or dispatch them via SMTP.
-  - Handle form-only brokers directly from the UI — including one-click **"Form Demands ID (`noid`)"** escalation when a broker refuses to process a request without a photo ID.
+  - **Web Forms** distinguishes direct forms, broker redirects and bounced emails. Open Broker Form uses the upstream request-specific link when available. Review the destination before entering details.
+  - **More actions → Skip for Now** moves a card to **Skipped on this browser**. Use **More actions → Restore** there to undo. Only references are saved locally. Counts and follow-ups stay unchanged.
+  - Confirm **Report ID Requirement** only if the form actually requires photo ID. This records the demand and may queue an email. Use **Mark Submitted** only after submitting the form yourself.
 - **Reply Analyzer & Broker Directory**:
   - Paste broker replies to classify excuses, automatically draft legal rebuttals or final notices, and teach new classification phrases.
   - Search all 700+ brokers and platforms, skip/unskip specific companies before letters are drafted, add custom brokers, and refresh the live registry.

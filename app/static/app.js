@@ -548,6 +548,12 @@
     }
   }
 
+  const skippedForms = new Set();
+  const skippedKey = "fdb.skippedForms";
+  try {
+    for (const ref of JSON.parse(localStorage.getItem(skippedKey) || "[]")) skippedForms.add(ref);
+  } catch { /* In-memory skips still work when storage is unavailable. */ }
+
   async function loadOutbox() {
     try {
       const data = await api("/api/outbox");
@@ -615,16 +621,21 @@
       if (data.forms.length === 0) {
         formList.innerHTML = '<div class="card"><p class="muted">No form-only brokers waiting right now.</p></div>';
       } else {
-        formList.innerHTML = data.forms.map((item, idx) => {
+        const cards = data.forms.map((item, idx) => {
+          const skipped = skippedForms.has(item.ref);
           const formUrl = safeUrl(item.form_url, false);
           return `<div class="letter-card">
             <div class="letter-head">
               <div>
                 <div class="letter-title">${esc(item.broker)}</div>
-                <div class="muted">${esc(item.ref)}</div>
+                <div class="muted">${esc(item.source)} · ${esc(item.ref)}</div>
               </div>
               <div class="inline-group">
-                <button class="btn btn-danger-ghost btn-sm" data-noid="${esc(item.ref)}">Form Demands ID</button>
+                <details>
+                  <summary class="btn btn-ghost btn-sm">More actions</summary>
+                  <button class="btn btn-secondary btn-sm" data-defer="${esc(item.ref)}">${skipped ? "Restore" : "Skip for Now"}</button>
+                  <button class="btn btn-danger-ghost btn-sm" data-noid="${esc(item.ref)}">Report ID Requirement</button>
+                </details>
                 <button class="btn btn-secondary btn-sm" data-mark-form-sent="${esc(item.ref)}">Mark Submitted</button>
               </div>
             </div>
@@ -638,7 +649,23 @@
             </div>
             <pre class="letter-pre">${esc(item.body)}</pre>
           </div>`;
-        }).join("");
+        });
+        const deferred = cards.filter((_, i) => skippedForms.has(data.forms[i].ref));
+        formList.innerHTML = cards.filter((_, i) => !skippedForms.has(data.forms[i].ref)).join("") +
+          (deferred.length ? `<details><summary class="btn btn-secondary btn-sm">Skipped on this browser (${deferred.length})</summary>
+            <p class="muted">Follow-ups continue. Choose More actions → Restore to return a form to the list.</p>
+            <div class="cards-stack">${deferred.join("")}</div></details>` : "");
+
+        formList.querySelectorAll("[data-defer]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const ref = btn.dataset.defer;
+            if (!skippedForms.delete(ref)) skippedForms.add(ref);
+            try {
+              localStorage.setItem(skippedKey, JSON.stringify([...skippedForms]));
+            } catch { toast("Saved only until this page reloads.", "err"); }
+            loadOutbox();
+          });
+        });
 
         data.forms.forEach((item, idx) => {
           const bind = (key, val) => {
@@ -667,6 +694,7 @@
         formList.querySelectorAll("[data-noid]").forEach((btn) => {
           btn.addEventListener("click", async () => {
             try {
+              if (!window.confirm("Does this form require photo ID? Reporting it records the requirement and may queue a follow-up email for the next send.")) return;
               const res = await api("/api/outbox/noid", { method: "POST", body: { ref: btn.dataset.noid } });
               toast(`${res.broker}: ${res.meaning}`, "ok");
               await Promise.all([loadOutbox(), refreshDashboard(false)]);

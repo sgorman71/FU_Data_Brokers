@@ -109,6 +109,7 @@ def load_fdb_module(upstream_dir: Path) -> ModuleType:
         api.tracker = importlib.import_module(f"{name}.tracker")
         exports = {
             "addresses": "form_url",
+            "formcheck": "request_form",
             "clock": "DAY day",
             "errors": "Oops",
             "laws": "PLACES REGULATOR LAW_NAME DEADLINE_DAYS",
@@ -406,11 +407,21 @@ class FDBService:
             if not self.fdb.form_waiting(req):
                 continue
             broker = brokers.get(req["broker"], {})
+            source = "Web form" if req.get("sent_at") else "Direct form"
+            for line in reversed(req.get("log", [])):
+                if line.endswith("Reply: use_form."):
+                    source = "Broker requested a form"
+                    break
+                if line.endswith("Reply: bounced."):
+                    source = "Email bounced"
+                    break
             forms.append({
+                "source": source,
                 "ref": req["ref"],
                 "broker": broker.get("name", req["broker"]),
                 "broker_email": broker.get("email", ""),
-                "form_url": self.fdb.form_url(broker),
+                "form_url": (self.fdb.request_form(state, req) if hasattr(self.fdb, "request_form")
+                             else self.fdb.form_url(broker)),
                 "body": req.get("body", ""),
                 "state": req.get("state"),
                 "enter": {
