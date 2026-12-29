@@ -306,6 +306,18 @@ def create_app(
         result = service.mark_sent([str(r).strip() for r in refs if str(r).strip()])
         return jsonify(result)
 
+    @app.get("/api/outbox/checks")
+    def check_status():
+        return jsonify(service.check_status())
+
+    @app.post("/api/outbox/checks")
+    def start_checks():
+        payload = request.get_json(silent=True)
+        ref = payload.get("ref") if isinstance(payload, dict) else None
+        if not isinstance(ref, str) or not ref:
+            raise ServiceError("Choose a pending form or all forms.")
+        return jsonify(service.start_checks(ref)), 202
+
     @app.post("/api/outbox/noid")
     def api_noid():
         payload: dict[str, Any] = request.get_json(silent=True) or {}

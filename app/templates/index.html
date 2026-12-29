@@ -473,9 +473,12 @@
           <div class="action-toolbar">
             <div class="muted">Review each form before sharing information. If photo ID is required, use More actions to report it.</div>
             <div class="inline-group">
+              <button class="btn btn-primary btn-sm" id="check-all">Check All Forms</button>
               <button class="btn btn-secondary btn-sm" id="btn-write-more-forms">Prepare 10 More Forms</button>
             </div>
           </div>
+          <p class="muted" id="check-progress" role="status"></p>
+          <p class="hint">Checks read pages without filling or submitting them. Later steps may ask for more.</p>
           <div id="outbox-forms-list" class="cards-stack">
             <div class="card"><p class="muted">No web forms waiting right now.</p></div>
           </div>

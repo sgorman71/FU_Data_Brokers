@@ -554,6 +554,55 @@
     for (const ref of JSON.parse(localStorage.getItem(skippedKey) || "[]")) skippedForms.add(ref);
   } catch { /* In-memory skips still work when storage is unavailable. */ }
 
+  function requirementNote(check) {
+    if (!check) return "";
+    const needs = check.needs || [];
+    const conditional = check.may_need || [];
+    const unknown = check.made_with === "unknown";
+    const id = needs.some(field => ["identity document", "photo of you"].includes(field));
+    const [tone, label] = unknown ? ["neutral", "Manual review"]
+      : id ? ["danger", "ID or photo required"]
+      : needs.length || conditional.length ? ["warn", "Additional details"]
+      : ["ok", "No extra requirements detected"];
+    const details = unknown ? [check.unavailable ? "Page unavailable or blocked" : "Privacy form not identified"]
+      : [needs.length && "Required: " + needs.join(", "),
+         conditional.length && "Conditional: " + conditional.join(", "),
+         check.optional?.length && "Optional or unmarked: " + check.optional.join(", ")];
+    return `<p><span class="badge ${tone}">${label}</span> ${esc([...details, check.checked].filter(Boolean).join(" · "))}</p>`;
+  }
+
+  let checkTimer;
+  function showChecks(status) {
+    clearTimeout(checkTimer);
+    document.querySelectorAll("#check-all, [data-check-ref]").forEach(btn => {
+      btn.disabled = status.running;
+    });
+    $("check-progress").textContent = status.total
+      ? `${status.running ? "Checking" : "Finished"} · ${status.done} of ${status.total}` +
+        (status.unsaved ? ` · ${status.unsaved} results could not be saved` : "") : "";
+    if (status.running) {
+      checkTimer = setTimeout(async () => {
+        try {
+          const next = await api("/api/outbox/checks");
+          if (next.running) showChecks(next);
+          else await loadOutbox();
+        } catch (err) {
+          toast("Refresh to reconnect to form checks.", "err");
+        }
+      }, 2000);
+    }
+  }
+
+  async function startChecks(ref) {
+    if (ref === "all" && !window.confirm("Read all pending form pages from this server, including skipped forms? This refreshes saved results and submits nothing.")) return;
+    try {
+      showChecks(await api("/api/outbox/checks", { method: "POST", body: { ref } }));
+    } catch (err) {
+      toast(err.message, "err");
+      await loadOutbox();
+    }
+  }
+
   async function loadOutbox() {
     try {
       const data = await api("/api/outbox");
@@ -639,7 +688,9 @@
                 <button class="btn btn-secondary btn-sm" data-mark-form-sent="${esc(item.ref)}">Mark Submitted</button>
               </div>
             </div>
+            ${requirementNote(item.check)}
             <div class="letter-actions">
+              <button class="btn btn-secondary btn-sm" data-check-ref="${esc(item.ref)}">Check Requirements</button>
               ${formUrl ? `<a class="btn btn-primary btn-sm" href="${esc(formUrl)}" target="_blank" rel="noopener noreferrer">Open Broker Form</a>` : ""}
               <button class="btn btn-ghost btn-sm" data-fcopy="name-${idx}">Copy Name</button>
               <button class="btn btn-ghost btn-sm" data-fcopy="email-${idx}">Copy Email</button>
@@ -704,6 +755,7 @@
           });
         });
       }
+      showChecks(data.checks);
     } catch (err) {
       toast(err.message, "err");
     }
@@ -905,6 +957,11 @@
   }
 
   function wireEvents() {
+    $("check-all").addEventListener("click", () => startChecks("all"));
+    $("outbox-forms-list").addEventListener("click", event => {
+      const btn = event.target.closest("[data-check-ref]");
+      if (btn) startChecks(btn.dataset.checkRef);
+    });
     $("consent-action").addEventListener("click", async () => {
       const enabled = !state.dashboard.send_consent;
       if (enabled && !window.confirm(

@@ -257,6 +257,45 @@ class TestWebAPIAndRunner(unittest.TestCase):
             self.assertEqual(len(tracker.send_queue(state, 1)), 2)
             self.assertEqual(tracker.send_queue(state, 20, first_letters=False), items[-1:])
 
+    def test_background_form_checks(self):
+        service = self._set_ma_profile()
+        state = service.fdb.load()
+        for name in ("alpha", "beta"):
+            site = f"https://{name}.example.org"
+            state["brokers"]["me-" + name] = {
+                "name": name, "email": "", "website": site,
+                "rights_url": site + "/privacy", "source": "added by you",
+            }
+        service.fdb.save(state)
+        refs = service.write_forms()["refs"]
+        path = "/api/outbox/checks"
+
+        def wait():
+            for _ in range(200):
+                status = self.client.get(path).get_json()
+                if not status["running"]:
+                    return status
+                time.sleep(0.02)
+            self.fail("Form check did not finish")
+
+        self.assertEqual(self.client.post(path, json={}).status_code, 400)
+        self.assertEqual(self.client.post(path, json={"ref": "bogus"}).status_code, 400)
+        reader = service.fdb.form_check.__globals__
+        fetch = mock.Mock(side_effect=[OSError("offline"), "<html></html>", "<html></html>"])
+        with mock.patch.dict(reader, {"read_page": fetch}):
+            self.assertEqual(self.client.post(path, json={"ref": "all"}).status_code, 202)
+            self.assertEqual(wait(), {"total": 2, "done": 2, "unsaved": 0, "running": False})
+            forms = service.get_outbox()["forms"]
+            self.assertEqual(sum(bool(f["check"].get("unavailable")) for f in forms), 1)
+            self.assertEqual(self.client.post(path, json={"ref": refs[0]}).status_code, 202)
+            self.assertEqual(wait()["done"], 1)
+            self.assertEqual(fetch.call_count, 3)
+        state = service.fdb.load()
+        self.assertTrue(all(not r["sent_at"] for r in state["requests"].values()))
+        state["requests"][refs[0]]["form_url"] = "https://alpha.example.org/new-form"
+        service.fdb.save(state)
+        self.assertIsNone(next(f["check"] for f in service.get_outbox()["forms"] if f["ref"] == refs[0]))
+
     def test_form_sources_and_request_links(self):
         service = self._set_ma_profile()
         state = service.fdb.load()

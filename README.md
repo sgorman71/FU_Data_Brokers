@@ -66,6 +66,8 @@ Data brokers buy, aggregate, and resell personal data — names, addresses, phon
 - **Interactive Outbox & Web Forms Manager**:
   - Review drafted deletion letters, open them directly in your mail app or Gmail, copy fields with one click, mark them sent, or dispatch them via SMTP.
   - **Web Forms** distinguishes direct forms, broker redirects and bounced emails. Open Broker Form uses the upstream request-specific link when available. Review the destination before entering details.
+  - **Check Requirements** reads one broker page. **Check All Forms** refreshes every pending form sequentially, including locally skipped cards. The server contacts each site using its saved URL, without filling fields or submitting forms. The tab can close during a run. Results persist with each request and disappear if the link changes. Restarting the container interrupts unfinished checks. Retry unavailable pages individually.
+  - Treat results as a preview. Dynamic pages, later steps and verification requirements may be missed. Manual review means the page was inaccessible or the checker could not identify a privacy form. An ID warning never triggers an automatic report.
   - **More actions → Skip for Now** moves a card to **Skipped on this browser**. Use **More actions → Restore** there to undo. Only references are saved locally. Counts and follow-ups stay unchanged.
   - Confirm **Report ID Requirement** only if the form actually requires photo ID. This records the demand and may queue an email. Use **Mark Submitted** only after submitting the form yourself.
 - **Reply Analyzer & Broker Directory**:

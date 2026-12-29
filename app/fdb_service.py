@@ -109,7 +109,7 @@ def load_fdb_module(upstream_dir: Path) -> ModuleType:
         api.tracker = importlib.import_module(f"{name}.tracker")
         exports = {
             "addresses": "form_url",
-            "formcheck": "request_form",
+            "formcheck": "request_form form_check",
             "clock": "DAY day",
             "errors": "Oops",
             "laws": "PLACES REGULATOR LAW_NAME DEADLINE_DAYS",
@@ -181,6 +181,7 @@ class FDBService:
         self._active_trigger: str | None = None
         self._active_started_at: int | None = None
 
+        self._checks = {"running": False, "total": 0, "done": 0, "unsaved": 0}
         self.storage.mark_interrupted_runs()
 
     # ------------------------------------------------------------ lock helpers
@@ -383,6 +384,71 @@ class FDBService:
             "recent_runs": self.storage.load_runs()[:10],
         }
 
+    def check_status(self):
+        with self._lock:
+            return self._checks.copy()
+
+    def start_checks(self, ref: str):
+        with self._lock:
+            if self._checks["running"]:
+                raise ServiceError("A form check is already running.", 409)
+            if not hasattr(self.fdb, "form_check"):
+                raise ServiceError("Update the upstream package to check forms.")
+            state = self._load_state_readonly()
+            refs = [key for key, req in state["requests"].items()
+                    if self.fdb.form_waiting(req) and ref in ("all", key)]
+            if not refs:
+                raise ServiceError("No matching pending forms.")
+            self._checks = {"running": True, "total": len(refs), "done": 0, "unsaved": 0}
+            threading.Thread(target=self._check_forms, args=(refs,), daemon=True).start()
+            return self.check_status()
+
+    def _check_forms(self, refs):
+        try:
+            for ref in refs:
+                try:
+                    self._check_one(ref)
+                except Exception:
+                    # Never expose personal links or network errors to other clients.
+                    with self._lock:
+                        self._checks["unsaved"] += 1
+                with self._lock:
+                    self._checks["done"] += 1
+        finally:
+            with self._lock:
+                self._checks["running"] = False
+
+    def _check_one(self, ref):
+        # Network reads use a detached snapshot so scheduled mail can run normally.
+        state = self._load_state_readonly()
+        req = state["requests"][ref]
+        if not self.fdb.form_waiting(req):
+            raise ServiceError("Form no longer pending.")
+        url = self.fdb.request_form(state, req)
+        before = len(req.get("log", []))
+        try:
+            self.fdb.form_check(state, ref)
+        except self.fdb.Oops:
+            req["form_check"] = {
+                "url": url, "made_with": "unknown", "needs": [], "may_need": [], "optional": [],
+                "checked": self.fdb.day(time.time()), "requirements_verified": False,
+                "meaning": "Page unavailable or blocked. Review manually.", "unavailable": True,
+            }
+
+        def merge(latest):
+            current = latest["requests"][ref]
+            if not self.fdb.form_waiting(current) or self.fdb.request_form(latest, current) != url:
+                raise ServiceError("Form changed during check.")
+            current["form_check"] = req["form_check"]
+            current.setdefault("log", []).extend(req.get("log", [])[before:])
+
+        while True:
+            try:
+                self._mutate(merge)
+                return
+            except BusyError:
+                time.sleep(1)
+
     def get_outbox(self) -> dict[str, Any]:
         state = self._load_state_readonly()
         profile = state.get("profile")
@@ -415,13 +481,16 @@ class FDBService:
                 if line.endswith("Reply: bounced."):
                     source = "Email bounced"
                     break
+            url = (self.fdb.request_form(state, req) if hasattr(self.fdb, "request_form")
+                   else self.fdb.form_url(broker))
+            check = req.get("form_check") or {}
             forms.append({
                 "source": source,
+                "check": check if check.get("url") == url and "requirements_verified" in check else None,
                 "ref": req["ref"],
                 "broker": broker.get("name", req["broker"]),
                 "broker_email": broker.get("email", ""),
-                "form_url": (self.fdb.request_form(state, req) if hasattr(self.fdb, "request_form")
-                             else self.fdb.form_url(broker)),
+                "form_url": url,
                 "body": req.get("body", ""),
                 "state": req.get("state"),
                 "enter": {
@@ -432,7 +501,7 @@ class FDBService:
                 },
             })
 
-        return {"emails": emails, "forms": forms}
+        return {"emails": emails, "forms": forms, "checks": self.check_status()}
 
     def get_requests(self, query: str = "", state_filter: str = "") -> dict[str, Any]:
         state = self._load_state_readonly()
