@@ -24,12 +24,18 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       upstream_sha: ${{ steps.upstream.outputs.sha }}
+      release_rules: ${{ steps.version.outputs.rules }}
     steps:
-      - name: Require a release version
-        run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate the release tag before testing
+        id: version
+        run: |
+          rules=$(python3 scripts/release-tags.py "$GITHUB_REF_NAME")
+          printf 'rules<<END_RULES\n%s\nEND_RULES\n' "$rules" >> "$GITHUB_OUTPUT"
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -160,7 +166,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           RELEASE_IMAGE="$REGISTRY/$IMAGE_NAME:${GITHUB_REF_NAME#v}"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          remote_tag=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)
+          test "$remote_tag" = "$(git rev-parse "$GITHUB_REF")"
           if result=$(docker buildx imagetools inspect "$RELEASE_IMAGE" 2>&1); then
             echo "::error::Release image already exists"
             exit 1
@@ -173,11 +181,9 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           flavor: |
-            latest=auto
+            latest=false
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
+            ${{ needs.test.outputs.release_rules }}
             type=sha,prefix=sha-
 
       - name: Build and push linux/amd64 + linux/arm64 images

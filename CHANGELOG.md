@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [1.0.0-sg.1]
+
+Stable fork baseline for the Docker wrapper. Publication requires separate approval.
+
 ### Changed
 
 - Publish Docker images from release tags while keeping the existing registry path (`be4e0a8`).

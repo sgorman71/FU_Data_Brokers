@@ -19,6 +19,8 @@ This fork follows [the original Docker wrapper](https://github.com/jsanderstechn
 
 [Sync Docker wrapper](.github/workflows/sync-wrapper.yml) merges the wrapper's main branch on Sundays at 12:17 UTC. Conflicts or changes to workflow files stop the push for manual review. Check failed runs in Actions and resolve them in a branch. You can also run the sync manually on main.
 
+The stable fork baseline is **v1.0.0-sg.1**. The script version in the dashboard belongs to the underlying Python project and can differ from the wrapper version. A baseline does not imply an available image.
+
 The release workflow pulls the current Python application and broker lists when an approved version tag is pushed. It tests the wrapper and runs a container smoke check before publishing. Normal branch pushes and scheduled syncs do not publish images. The package name remains `ghcr.io/sgorman71/fu_data_brokers` so existing installations can keep their image references.
 
 For an existing Portainer stack, back up the entire mounted data directory and record the current image digest. Change only the image to `ghcr.io/sgorman71/fu_data_brokers:latest`. Preserve the mount at `/data`, credentials and port mapping. Verify `/health`, profile addresses, history and scheduling. An image updater can then track this tag. To roll back, stop the service and restore the previous image and matching backup before restarting.
@@ -276,7 +278,7 @@ This repository includes three GitHub Actions workflows under `.github/workflows
    - Clones `gary23w/f-ck_data_brokers` and runs the Python unit & integration test suite.
    - Verifies frontend JavaScript syntax and validates both Docker Compose files.
    - Builds the Docker image and runs a live container smoke test (`/health`, `/`, `/api/meta`, and non-root UID check).
-2. **[Build and Publish Docker Image (`.github/workflows/docker-publish.yml`)](.github/workflows/docker-publish.yml)** — Runs only when a version tag is pushed. The first check requires a stable `vMAJOR.MINOR.PATCH` tag.
+2. **[Build and Publish Docker Image (`.github/workflows/docker-publish.yml`)](.github/workflows/docker-publish.yml)** — Runs only when a version tag is pushed. The first check requires a stable numeric tag (`vMAJOR.MINOR.PATCH`) or stable fork tag (`vMAJOR.MINOR.PATCH-sg.N`, with N starting at 1).
    - Runs all unit/integration tests and the container smoke test first.
    - Builds and pushes multi-architecture (`linux/amd64`, `linux/arm64`) images to `ghcr.io/sgorman71/fu_data_brokers`.
 
@@ -284,8 +286,8 @@ This repository includes three GitHub Actions workflows under `.github/workflows
 
 ### Release checklist
 
-1. Review the exact commit on `main`, its CI results, the upstream revision and the target GHCR package. Confirm that the approved release includes updating the existing `latest` tag.
-2. Obtain explicit approval for an unused version and a commit on main before creating its tag. Only the initial run can publish. Replacing a tag or rerunning a job cannot publish. A tag such as `v1.2.3` publishes `1.2.3`, `1.2`, `1`, `latest` and a commit-specific tag.
+1. Make the proposed version the first versioned heading in [CHANGELOG.md](CHANGELOG.md), for example `## [1.0.0-sg.1]`. Preview the intended image tags offline with `python3 scripts/release-tags.py v1.0.0-sg.1`. Review the exact commit on `main`, its CI results, the upstream revision and the target GHCR package. Confirm that the approved release includes updating the existing `latest` tag.
+2. Obtain explicit approval for an unused version and a commit on main before creating its tag. Only the initial run can publish. Replacing a tag or rerunning a job cannot publish. A fork tag such as `v1.0.0-sg.1` publishes `1.0.0-sg.1`, `latest` and a commit-specific tag, leaving numeric aliases untouched. A numeric tag such as `v1.2.3` publishes `1.2.3`, `1.2`, `1`, `latest` and a commit-specific tag.
 3. Verify the workflow results, both platform images and the published digest. Deployment requires separate approval.
 
 ---
