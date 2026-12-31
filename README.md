@@ -1,11 +1,13 @@
 # FU_Data_Brokers
 
-[![Build and Publish Docker Image](https://github.com/sgorman71/fu-data-brokers/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/sgorman71/fu-data-brokers/actions/workflows/docker-publish.yml)
-[![CI](https://github.com/sgorman71/fu-data-brokers/actions/workflows/ci.yml/badge.svg)](https://github.com/sgorman71/fu-data-brokers/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Container Registry](https://img.shields.io/badge/GHCR-ghcr.io%2Fsgorman71%2Ffu__data__brokers-2496ED?logo=docker&logoColor=white)](https://github.com/sgorman71/fu-data-brokers/pkgs/container/fu_data_brokers)
-
 A self-hosted Docker container with a web interface and built-in scheduler for running **[f\*ck_data_brokers.py](https://github.com/gary23w/f-ck_data_brokers)** automatically on your own schedule.
+
+<p align="center">
+  <a href="https://github.com/sgorman71/fu-data-brokers/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/sgorman71/fu-data-brokers/ci.yml?branch=main&amp;label=CI"></a>
+  <a href="https://github.com/sgorman71/fu-data-brokers/actions/workflows/docker-publish.yml"><img alt="release build status" src="https://img.shields.io/github/actions/workflow/status/sgorman71/fu-data-brokers/docker-publish.yml?label=release%20build"></a>
+  <a href="https://github.com/sgorman71/fu-data-brokers/pkgs/container/fu_data_brokers"><img alt="image GHCR" src="https://img.shields.io/badge/image-GHCR-007ec6"></a>
+  <a href="LICENSE"><img alt="license MIT" src="https://img.shields.io/badge/license-MIT-5555aa"></a>
+</p>
 
 ## Dashboard
 
