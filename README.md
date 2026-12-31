@@ -318,3 +318,7 @@ $env:DATA_DIR = ".\data"; .\.venv\Scripts\python -m app.server
 This project is licensed under the **MIT License** — see [LICENSE](LICENSE) for details.
 
 The underlying script [f\*ck_data_brokers.py](https://github.com/gary23w/f-ck_data_brokers) by **Garrett Stimpson ([@gary23w](https://github.com/gary23w))** is also licensed under the **MIT License**. Data broker registry lists originate from official public government records published by California, Oregon, and Texas and are not covered by the MIT License.
+
+### Troubleshooting failed runs
+
+Unexpected HTTP failures return a generic 500 response. For a scheduled run, check whether another run was active or a pre-check failed. Review the profile, consent and automation settings before retrying. New execution exceptions and timeouts omit exception text and partial process output from history. Existing records and ordinary script output can still contain private information. Keep them out of public reports.

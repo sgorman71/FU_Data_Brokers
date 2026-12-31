@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Security
+
+- Keep exception details and timeout output out of new failed run records. Return a generic message for unexpected HTTP 500 errors. Existing history is unchanged.
+
 ## [1.0.0-sg.1]
 
 Stable fork baseline for the Docker wrapper. Publication requires separate approval.

@@ -995,17 +995,13 @@ class FDBService:
                     output = output.replace(secret_pass, "[REDACTED]")
                 summary = _parse_auto_output(output)
                 status_str = "success" if exit_code == 0 else "error"
-            except subprocess.TimeoutExpired as exc:
+            except subprocess.TimeoutExpired:
                 exit_code = 124
-                output = f"Script timed out after 30 minutes.\n{(exc.stdout or '')}\n{(exc.stderr or '')}".strip()
-                if secret_pass:
-                    output = output.replace(secret_pass, "[REDACTED]")
+                output = "Script timed out after 30 minutes."
                 status_str = "error"
-            except Exception as exc:
+            except Exception:
                 exit_code = 1
-                output = f"Failed to execute script: {exc}"
-                if secret_pass:
-                    output = output.replace(secret_pass, "[REDACTED]")
+                output = "Failed to execute script."
                 status_str = "error"
             finally:
                 finished = self.storage.finish_run(

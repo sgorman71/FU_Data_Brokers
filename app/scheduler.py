@@ -233,18 +233,21 @@ class ScheduleManager:
         logger.info("Scheduled job triggered: running fuck_data_brokers.py auto")
         try:
             self.service.start_auto_run(trigger="scheduled", blocking=True)
-        except BusyError as exc:
-            logger.warning("Scheduled run skipped because another run is active: %s", exc)
+        except BusyError:
+            message = "Scheduled run skipped because another run is active."
+            logger.warning(message)
             rec = self.storage.create_run("scheduled", ["auto", "(skipped - busy)"])
-            self.storage.finish_run(rec["id"], "error", 1, str(exc), {})
-        except ServiceError as exc:
-            logger.warning("Scheduled run failed pre-check: %s", exc)
+        except ServiceError:
+            message = "Scheduled run failed its pre-check. Review the profile and automation settings."
+            logger.warning(message)
             rec = self.storage.create_run("scheduled", ["auto", "(pre-check failed)"])
-            self.storage.finish_run(rec["id"], "error", 1, str(exc), {})
-        except Exception as exc:
-            logger.exception("Unexpected error during scheduled run")
+        except Exception:
+            message = "Unexpected scheduler error."
+            logger.error(message)
             rec = self.storage.create_run("scheduled", ["auto"])
-            self.storage.finish_run(rec["id"], "error", 1, f"Unexpected scheduler error: {exc}", {})
+        else:
+            return
+        self.storage.finish_run(rec["id"], "error", 1, message, {})
 
     def apply_from_config(self) -> dict[str, Any]:
         with self._lock:

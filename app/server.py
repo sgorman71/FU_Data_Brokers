@@ -85,8 +85,8 @@ def create_app(
 
     @app.errorhandler(Exception)
     def _handle_unexpected(err: Exception):
-        logger.exception("Unhandled exception in request %s %s", request.method, request.path)
-        return jsonify({"error": f"Internal error: {err}"}), 500
+        logger.error("Unhandled request failure on %s (%s)", request.endpoint, type(err).__name__)
+        return jsonify({"error": "Internal server error."}), 500
 
     # ------------------------------------------------------------ pages & health
 
