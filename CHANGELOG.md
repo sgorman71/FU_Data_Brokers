@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Managed deployment
+
+- Publish tested Linux AMD64 images by commit SHA and promote their verified digests independently of release tags.
+
 ### Security
 
 - Keep exception details and timeout output out of new failed run records. Return a generic message for unexpected HTTP 500 errors. Existing history is unchanged.

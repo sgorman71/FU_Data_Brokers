@@ -12,11 +12,14 @@ jobs:
   sync:
     if: github.repository == 'sgorman71/fu-data-brokers' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      items: ${{ steps.merge.outputs.items }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Merge the original wrapper without overwriting fork changes
+      - id: merge
+        name: Merge the original wrapper without overwriting fork changes
         run: |
           git fetch --no-tags https://github.com/jsanderstechnologies/FU_Data_Brokers.git refs/heads/main
           if git merge-base --is-ancestor FETCH_HEAD HEAD; then
@@ -26,8 +29,26 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git merge --no-edit FETCH_HEAD
-          if ! git diff --quiet origin/main HEAD -- .github/workflows; then
+          if ! git diff --quiet origin/main HEAD -- .github/workflows scripts/promote.py scripts/commits.py; then
             echo "::error::Review upstream workflow changes manually before merging."
             exit 1
           fi
+          python3 scripts/commits.py "$GITHUB_SHA" "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           git push origin HEAD:main
+
+  deliver:
+    needs: sync
+    if: needs.sync.outputs.items != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.sync.outputs.items) }}
+    uses: ./.github/workflows/candidate.yml
+    with:
+      revision: ${{ matrix.sha }}
+      promote: ${{ matrix.promote }}
+    permissions:
+      contents: read
+      packages: write
+    secrets:
+      deployment_token: ${{ secrets.DEPLOYMENT_TOKEN }}

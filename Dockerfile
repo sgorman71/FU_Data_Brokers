@@ -31,6 +31,7 @@ RUN useradd --create-home --uid 1000 --shell /usr/sbin/nologin appuser
 
 WORKDIR /app
 
+COPY LICENSE /app/LICENSE
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 

@@ -21,9 +21,10 @@ This fork follows [the original Docker wrapper](https://github.com/jsanderstechn
 
 The stable fork baseline is **v1.0.0-sg.1**. The script version in the dashboard belongs to the underlying Python project and can differ from the wrapper version. A baseline does not imply an available image.
 
-The release workflow pulls the current Python application and broker lists when an approved version tag is pushed. It tests the wrapper and runs a container smoke check before publishing. Normal branch pushes and scheduled syncs do not publish images. The package name remains `ghcr.io/sgorman71/fu_data_brokers` so existing installations can keep their image references.
+The release workflow pulls the current Python application and broker lists when an approved version tag is pushed. It tests the wrapper and runs a container smoke check before publishing. A separate [managed pipeline](.github/workflows/delivery.yml) builds every new main commit for Linux AMD64, including wrapper syncs. It tests the image with disposable data and external networking disabled. Only successful mainline builds advance the private production digest. SHA tags never move the stable release aliases. The package name remains `ghcr.io/sgorman71/fu_data_brokers` so existing installations can keep their image references.
 
-For an existing Portainer stack, back up the entire mounted data directory and record the current image digest. Change only the image to `ghcr.io/sgorman71/fu_data_brokers:latest`. Preserve the mount at `/data`, credentials and port mapping. Verify `/health`, profile addresses, history and scheduling. An image updater can then track this tag. To roll back, stop the service and restore the previous image and matching backup before restarting.
+The managed stack polls its private manifest every ten minutes. Keep the existing authenticated web access, /data mount and scheduling. Verify the running digest and /health after a deployment. Restore the previous compatible digest in the private manifest to roll back. Never start a second scheduler on the same data. The weekly inventory skips automatic deletion when the running image cannot be independently verified.
+
 
 ---
 

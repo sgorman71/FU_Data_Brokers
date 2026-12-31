@@ -1,0 +1,107 @@
+name: Container candidate
+on:
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
+      promote:
+        type: boolean
+        required: true
+    secrets:
+      deployment_token:
+        required: false
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REVISION: ${{ inputs.revision }}
+      PACKAGE: ghcr.io/sgorman71/fu_data_brokers
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - name: Check dashboard and Compose
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          node --check app/static/app.js
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.build.yml config --quiet
+      - name: Build and test the candidate without external delivery
+        run: |
+          upstream=$(git ls-remote --exit-code https://github.com/gary23w/f-ck_data_brokers.git refs/heads/main | cut -f1)
+          [[ "$upstream" =~ ^[a-f0-9]{40}$ ]]
+          docker build --platform linux/amd64 --build-arg "UPSTREAM_SHA=$upstream" \
+            --label "org.opencontainers.image.revision=$REVISION" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            -t "candidate-test:$REVISION" .
+          docker run --rm --network none --tmpfs /data -v "$PWD/tests:/app/tests:ro" \
+            -v "$PWD/scripts:/app/scripts:ro" -v "$PWD/CHANGELOG.md:/app/CHANGELOG.md:ro" \
+            "candidate-test:$REVISION" python -m unittest discover -s tests -v
+          docker run -d --name fdb-check --network none --tmpfs /data "candidate-test:$REVISION"
+          for attempt in {1..30}; do
+            if [[ "$(docker inspect -f '{{.State.Health.Status}}' fdb-check)" == healthy ]]; then break; fi
+            sleep 2
+          done
+          test "$(docker inspect -f '{{.State.Health.Status}}' fdb-check)" = healthy
+          docker exec -i fdb-check python - <<'PY'
+          from pathlib import Path
+          from urllib.request import urlopen
+          assert next(x.split()[1] for x in Path('/proc/1/status').read_text().splitlines() if x.startswith('Uid:')) == '1000'
+          for path, expected in [('/health', b'"ok"'), ('/', b'f*ck_data_brokers'), ('/api/meta', b'"california"')]:
+              with urlopen('http://127.0.0.1:8080' + path, timeout=3) as response:
+                  assert expected in response.read()
+          PY
+      - id: publish
+        if: contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == 'refs/heads/main' && github.repository == 'sgorman71/fu-data-brokers'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$PACKAGE:sha-$REVISION"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          if docker buildx imagetools inspect "$tag" > /dev/null 2> "$RUNNER_TEMP/inspect.err"; then
+            docker pull "$tag"
+            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$tag")" = "$REVISION"
+            test "$(docker image inspect -f '{{.Id}}' "$tag")" = "$(docker image inspect -f '{{.Id}}' "candidate-test:$REVISION")"
+          else
+            grep -Eqi 'not found|manifest unknown|name unknown' "$RUNNER_TEMP/inspect.err"
+            docker tag "candidate-test:$REVISION" "$tag"
+            docker push "$tag"
+          fi
+          digest=$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}')
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker pull "$PACKAGE@$digest"
+          test "$(docker image inspect -f '{{.Id}}' "$PACKAGE@$digest")" = "$(docker image inspect -f '{{.Id}}' "candidate-test:$REVISION")"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  promote:
+    if: inputs.promote && github.ref == 'refs/heads/main' && contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.repository == 'sgorman71/fu-data-brokers'
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Update production manifest
+        env:
+          DEPLOYMENT_TOKEN: ${{ secrets.deployment_token }}
+          TARGET_BRANCH: main
+          REVISION: ${{ inputs.revision }}
+          DIGEST: ${{ needs.checks.outputs.digest }}
+        run: |
+          test -n "$DEPLOYMENT_TOKEN"
+          python3 scripts/promote.py
