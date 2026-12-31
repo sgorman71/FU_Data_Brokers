@@ -37,6 +37,7 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 # UPSTREAM_SHA ensures Docker Buildx refreshes this layer whenever upstream updates
 RUN echo "Cloning ${UPSTREAM_REPO} (${UPSTREAM_REF}, sha=${UPSTREAM_SHA})" \
     && git clone --depth 1 --branch "${UPSTREAM_REF}" "${UPSTREAM_REPO}" /app/upstream \
+    && { test "${UPSTREAM_SHA}" = unknown || test "$(git -C /app/upstream rev-parse HEAD)" = "${UPSTREAM_SHA}"; } \
     && rm -rf /app/upstream/.git
 
 COPY app /app/app

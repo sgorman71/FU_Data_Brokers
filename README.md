@@ -285,7 +285,7 @@ This repository includes three GitHub Actions workflows under `.github/workflows
 ### Release checklist
 
 1. Review the exact commit on `main`, its CI results, the upstream revision and the target GHCR package. Confirm that the approved release includes updating the existing `latest` tag.
-2. Obtain explicit approval for the version and commit before pushing the corresponding tag. A tag such as `v1.2.3` publishes `1.2.3`, `1.2`, `1`, `latest` and a commit-specific tag.
+2. Obtain explicit approval for an unused version and a commit on main before creating its tag. Only the initial run can publish. Replacing a tag or rerunning a job cannot publish. A tag such as `v1.2.3` publishes `1.2.3`, `1.2`, `1`, `latest` and a commit-specific tag.
 3. Verify the workflow results, both platform images and the published digest. Deployment requires separate approval.
 
 ---

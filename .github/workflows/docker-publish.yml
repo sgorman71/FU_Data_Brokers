@@ -41,11 +41,16 @@ jobs:
         id: upstream
         run: |
           SHA="$(git ls-remote "${UPSTREAM_REPO}" "refs/heads/${UPSTREAM_REF}" "refs/tags/${UPSTREAM_REF}" | awk 'NR==1 {print $1}')"
+          [[ "$SHA" =~ ^[a-f0-9]{40}$ ]] || exit 1
           echo "sha=${SHA:-unknown}" >> "$GITHUB_OUTPUT"
           echo "Resolved upstream ${UPSTREAM_REF} SHA: ${SHA:-unknown}"
 
       - name: Clone upstream script for tests
-        run: git clone --depth 1 --branch "${UPSTREAM_REF}" "${UPSTREAM_REPO}" upstream
+        env:
+          EXPECTED: ${{ steps.upstream.outputs.sha }}
+        run: |
+          git clone --depth 1 --branch "${UPSTREAM_REF}" "${UPSTREAM_REPO}" upstream
+          test "$(git -C upstream rev-parse HEAD)" = "$EXPECTED"
 
       - name: Install Python dependencies
         run: pip install -r requirements.txt
@@ -121,7 +126,7 @@ jobs:
           test "${PROC_UID}" = "1000"
 
   publish:
-    if: github.repository == 'sgorman71/fu-data-brokers' && github.ref_type == 'tag'
+    if: github.repository == 'sgorman71/fu-data-brokers' && github.ref_type == 'tag' && github.event.created && !github.event.deleted && !github.event.forced && github.run_attempt == '1'
     name: Build & Push Multi-Arch Image to GHCR
     runs-on: ubuntu-latest
     needs: [test, smoke-test]
@@ -131,6 +136,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the release commit belongs to main
+        run: git merge-base --is-ancestor HEAD origin/main
 
       - name: Set up QEMU (for ARM64 builds)
         uses: docker/setup-qemu-action@v3
@@ -144,6 +154,18 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify current tag and unused image version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RELEASE_IMAGE="$REGISTRY/$IMAGE_NAME:${GITHUB_REF_NAME#v}"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          if result=$(docker buildx imagetools inspect "$RELEASE_IMAGE" 2>&1); then
+            echo "::error::Release image already exists"
+            exit 1
+          fi
+          grep -Eqi 'manifest unknown|: not found|404 Not Found' <<< "$result" || exit 1
 
       - name: Extract Docker metadata (tags and OCI labels)
         id: meta
