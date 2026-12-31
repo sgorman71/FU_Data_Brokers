@@ -2,19 +2,8 @@ name: Build and Publish Docker Image
 
 on:
   push:
-    branches: [main]
     tags:
       - "v*.*.*"
-  schedule:
-    # Rebuild weekly (Mondays at 04:00 UTC) to bundle the latest upstream script and broker registries
-    - cron: "0 4 * * 1"
-  workflow_dispatch:
-    inputs:
-      upstream_ref:
-        description: "Branch or tag of gary23w/f-ck_data_brokers to bundle"
-        required: false
-        default: "main"
-        type: string
 
 permissions:
   contents: read
@@ -25,9 +14,9 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  IMAGE_NAME: sgorman71/fu_data_brokers
   UPSTREAM_REPO: https://github.com/gary23w/f-ck_data_brokers.git
-  UPSTREAM_REF: ${{ inputs.upstream_ref || 'main' }}
+  UPSTREAM_REF: main
 
 jobs:
   test:
@@ -36,6 +25,9 @@ jobs:
     outputs:
       upstream_sha: ${{ steps.upstream.outputs.sha }}
     steps:
+      - name: Require a release version
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -129,6 +121,7 @@ jobs:
           test "${PROC_UID}" = "1000"
 
   publish:
+    if: github.repository == 'sgorman71/fu-data-brokers' && github.ref_type == 'tag'
     name: Build & Push Multi-Arch Image to GHCR
     runs-on: ubuntu-latest
     needs: [test, smoke-test]
@@ -160,7 +153,6 @@ jobs:
           flavor: |
             latest=auto
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}

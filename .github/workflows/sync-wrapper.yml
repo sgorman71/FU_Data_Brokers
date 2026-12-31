@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   sync:
-    if: github.repository == 'sgorman71/FU_Data_Brokers' && github.ref == 'refs/heads/main'
+    if: github.repository == 'sgorman71/fu-data-brokers' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

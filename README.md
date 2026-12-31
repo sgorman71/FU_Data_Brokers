@@ -1,9 +1,9 @@
 # FU_Data_Brokers
 
-[![Build and Publish Docker Image](https://github.com/sgorman71/FU_Data_Brokers/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/sgorman71/FU_Data_Brokers/actions/workflows/docker-publish.yml)
-[![CI](https://github.com/sgorman71/FU_Data_Brokers/actions/workflows/ci.yml/badge.svg)](https://github.com/sgorman71/FU_Data_Brokers/actions/workflows/ci.yml)
+[![Build and Publish Docker Image](https://github.com/sgorman71/fu-data-brokers/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/sgorman71/fu-data-brokers/actions/workflows/docker-publish.yml)
+[![CI](https://github.com/sgorman71/fu-data-brokers/actions/workflows/ci.yml/badge.svg)](https://github.com/sgorman71/fu-data-brokers/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Container Registry](https://img.shields.io/badge/GHCR-ghcr.io%2Fsgorman71%2Ffu__data__brokers-2496ED?logo=docker&logoColor=white)](https://github.com/sgorman71/FU_Data_Brokers/pkgs/container/fu_data_brokers)
+[![Container Registry](https://img.shields.io/badge/GHCR-ghcr.io%2Fsgorman71%2Ffu__data__brokers-2496ED?logo=docker&logoColor=white)](https://github.com/sgorman71/fu-data-brokers/pkgs/container/fu_data_brokers)
 
 A self-hosted Docker container with a web interface and built-in scheduler for running **[f\*ck_data_brokers.py](https://github.com/gary23w/f-ck_data_brokers)** automatically on your own schedule.
 
@@ -19,7 +19,7 @@ This fork follows [the original Docker wrapper](https://github.com/jsanderstechn
 
 [Sync Docker wrapper](.github/workflows/sync-wrapper.yml) merges the wrapper's main branch on Sundays at 12:17 UTC. Conflicts or changes to workflow files stop the push for manual review. Check failed runs in Actions and resolve them in a branch. You can also run the sync manually on main.
 
-The Monday publish workflow independently pulls the current Python application and broker lists. GitHub skips push-triggered workflows for the sync bot's commits. The scheduled build runs the tests and Docker smoke check before publishing. Failed builds leave the last published image available. Check Actions periodically since GitHub can disable scheduled jobs on inactive public repositories.
+The release workflow pulls the current Python application and broker lists when an approved version tag is pushed. It tests the wrapper and runs a container smoke check before publishing. Normal branch pushes and scheduled syncs do not publish images. The package name remains `ghcr.io/sgorman71/fu_data_brokers` so existing installations can keep their image references.
 
 For an existing Portainer stack, back up the entire mounted data directory and record the current image digest. Change only the image to `ghcr.io/sgorman71/fu_data_brokers:latest`. Preserve the mount at `/data`, credentials and port mapping. Verify `/health`, profile addresses, history and scheduling. An image updater can then track this tag. To roll back, stop the service and restore the previous image and matching backup before restarting.
 
@@ -108,8 +108,8 @@ Create a directory for the stack, download `docker-compose.yml` and `.env.exampl
 
 ```bash
 mkdir -p fu-data-brokers && cd fu-data-brokers
-curl -fsSLO https://raw.githubusercontent.com/sgorman71/FU_Data_Brokers/main/docker-compose.yml
-curl -fsSLO https://raw.githubusercontent.com/sgorman71/FU_Data_Brokers/main/.env.example
+curl -fsSLO https://raw.githubusercontent.com/sgorman71/fu-data-brokers/main/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/sgorman71/fu-data-brokers/main/.env.example
 cp .env.example .env
 ```
 
@@ -132,8 +132,8 @@ http://127.0.0.1:8080
 If you prefer to inspect the source code and build the image yourself:
 
 ```bash
-git clone https://github.com/sgorman71/FU_Data_Brokers.git
-cd FU_Data_Brokers
+git clone https://github.com/sgorman71/fu-data-brokers.git
+cd fu-data-brokers
 cp .env.example .env
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
@@ -242,7 +242,7 @@ data/
 
 ### Updating the Container
 
-Because GitHub Actions automatically rebuilds the GHCR image weekly with the latest upstream `gary23w/f-ck_data_brokers` script and broker registries, updating is just:
+After a release, back up the mounted data and confirm your selected image tag before updating.
 
 ```bash
 docker compose pull
@@ -272,38 +272,29 @@ All your data in `./data` is preserved across updates.
 
 This repository includes three GitHub Actions workflows under `.github/workflows/`:
 
-1. **[CI (`.github/workflows/ci.yml`)](.github/workflows/ci.yml)** — Runs on pull requests and feature branches:
+1. **[CI (`.github/workflows/ci.yml`)](.github/workflows/ci.yml)** — Runs on pull requests targeting `main` and on branch pushes, including `main`.
    - Clones `gary23w/f-ck_data_brokers` and runs the Python unit & integration test suite.
    - Verifies frontend JavaScript syntax and validates both Docker Compose files.
    - Builds the Docker image and runs a live container smoke test (`/health`, `/`, `/api/meta`, and non-root UID check).
-2. **[Build and Publish Docker Image (`.github/workflows/docker-publish.yml`)](.github/workflows/docker-publish.yml)** — Runs on pushes to `main`, version tags (`v*.*.*`), a weekly Monday `04:00 UTC` schedule (to automatically pull the latest upstream script and broker registries), and manual `workflow_dispatch`:
+2. **[Build and Publish Docker Image (`.github/workflows/docker-publish.yml`)](.github/workflows/docker-publish.yml)** — Runs only when a version tag is pushed. The first check requires a stable `vMAJOR.MINOR.PATCH` tag.
    - Runs all unit/integration tests and the container smoke test first.
    - Builds and pushes multi-architecture (`linux/amd64`, `linux/arm64`) images to `ghcr.io/sgorman71/fu_data_brokers`.
 
 3. [Sync Docker wrapper](.github/workflows/sync-wrapper.yml) runs weekly as described above.
 
-### First-Time Repository Maintainer Checklist
+### Release checklist
 
-After pushing this repository to GitHub for the first time:
-
-1. **Wait for the `Build and Publish Docker Image` workflow** to complete under the **Actions** tab.
-2. **Make the GHCR package public** (GitHub defaults new container packages to private even on public repositories):
-   - Go to **GitHub Profile -> Packages -> `fu_data_brokers` -> Package settings -> Danger Zone -> Change visibility -> Public**.
-   - Once public, anyone can run `docker compose up -d` directly without needing `docker login ghcr.io`.
-3. *(Optional)* **Tag versioned releases**:
-   ```bash
-   git tag v1.0.0
-   git push origin v1.0.0
-   ```
-   This automatically publishes `:1.0.0`, `:1.0`, `:1`, and `:latest` tags to GHCR.
+1. Review the exact commit on `main`, its CI results, the upstream revision and the target GHCR package. Confirm that the approved release includes updating the existing `latest` tag.
+2. Obtain explicit approval for the version and commit before pushing the corresponding tag. A tag such as `v1.2.3` publishes `1.2.3`, `1.2`, `1`, `latest` and a commit-specific tag.
+3. Verify the workflow results, both platform images and the published digest. Deployment requires separate approval.
 
 ---
 
 ## Local Development & Testing
 
 ```bash
-git clone https://github.com/sgorman71/FU_Data_Brokers.git
-cd FU_Data_Brokers
+git clone https://github.com/sgorman71/fu-data-brokers.git
+cd fu-data-brokers
 git clone --depth 1 https://github.com/gary23w/f-ck_data_brokers.git upstream
 
 python -m venv .venv
